@@ -188,6 +188,46 @@ public final class BlockFillMode extends MapMode implements MapViewPaintable {
         for(String key:List.of("bridge","tunnel")){String value=w.get(key);if(value!=null&&!Set.of("no","false","0").contains(value))return false;}
         return true;
     }
+    private static final Set<String> NESTED_NATURAL_VALUES = Set.of(
+            "water", "wetland", "wood", "grassland", "scrub", "heath", "sand", "beach", "tree_row");
+    private static final Set<String> NESTED_LEISURE_VALUES = Set.of(
+            "garden", "park", "playground", "pitch", "nature_reserve", "dog_park", "swimming_pool");
+    private static final Set<String> NESTED_LANDUSE_VALUES = Set.of(
+            "grass", "meadow", "forest", "flowerbed", "village_green", "orchard", "basin", "reservoir", "recreation_ground");
+
+    /**
+     * Returns true when an existing area represents nested greenery or water features
+     * (e.g. pond, river, lawn, wood, courtyard garden) that are legally nested inside a
+     * parcel landuse polygon and must NOT block landuse block-fill creation.
+     */
+    static boolean isNestedGreenOrWater(OsmPrimitive p) {
+        if (p == null) return false;
+        if (p.hasKey("blockfill:class")) return false;
+        String lu = p.get("landuse");
+        if (lu != null && !lu.isBlank()) {
+            return NESTED_LANDUSE_VALUES.contains(lu.trim().toLowerCase(Locale.ROOT));
+        }
+        if (p.hasKey("water")) return true;
+        String nat = p.get("natural");
+        if (nat != null && NESTED_NATURAL_VALUES.contains(nat.trim().toLowerCase(Locale.ROOT))) return true;
+        String ww = p.get("waterway");
+        if (ww != null && Set.of("riverbank", "dock", "boatyard").contains(ww.trim().toLowerCase(Locale.ROOT))) return true;
+        String lei = p.get("leisure");
+        if (lei != null && NESTED_LEISURE_VALUES.contains(lei.trim().toLowerCase(Locale.ROOT))) return true;
+        return false;
+    }
+
+    /**
+     * Returns true only when an existing area is a competing top-level parcel landuse
+     * (such as residential/commercial/industrial/blockfill:class) that should not be blindly
+     * duplicated on top of itself. Nested greenery and water polygons are explicitly allowed.
+     */
+    static boolean isBlockingLanduseOverlap(OsmPrimitive p) {
+        if (p == null) return false;
+        if (isNestedGreenOrWater(p)) return false;
+        return p.hasKey("landuse") || p.hasKey("blockfill:class");
+    }
+
     private void createArea(){
         DataSet current=MainApplication.getLayerManager().getEditDataSet();if(current!=data){invalidateGeometry();return;}
         Map<String,String> tags=new LinkedHashMap<>();
@@ -198,28 +238,36 @@ public final class BlockFillMode extends MapMode implements MapViewPaintable {
         else{tags.putAll(panel.entry().osmTags());if(tags.isEmpty()){fail("此类别不能直接对应单一 OSM 标签；请用本地研究模式，或先细分用途。");return;}}
         if(generatedName!=null)tags.put("name",generatedName);
         List<LatLon> coords=candidate.points().stream().map(meters::inverse).toList();
-        // Compare full interiors, not only the click position. Never overwrite or overlay an existing mapped area.
+        // Compare full interiors, not only the click position. Block duplicate top-level landuse parcels,
+        // while allowing nested greenery and water polygons (pond, garden, grass, wood, park) inside the parcel.
         Area intended=new Area(BlockGeometry.path(candidate.points()));
+        boolean hasNestedGreenOrWater = false;
         for(Way existing:data.getWays()){
             if(!existing.isUsable()||!existing.isClosed()||existing.getNodesCount()<4||hasHighway(existing))continue;
-            boolean areaTag=existing.hasKey("landuse")||existing.hasKey("building")||existing.hasKey("amenity")||existing.hasKey("leisure")||existing.hasKey("natural")||existing.hasKey("blockfill:class")||existing.hasTag("area","yes");
+            boolean areaTag=existing.hasKey("landuse")||existing.hasKey("building")||existing.hasKey("amenity")||existing.hasKey("leisure")||existing.hasKey("natural")||existing.hasKey("water")||existing.hasKey("waterway")||existing.hasKey("blockfill:class")||existing.hasTag("area","yes");
             if(!areaTag)continue;
             List<BlockGeometry.Point> p=new ArrayList<>();boolean complete=true;for(Node n:existing.getNodes()){if(n.getCoor()==null){complete=false;break;}p.add(meters.project(n.getCoor()));}if(!complete)continue;
             Area overlap=new Area(BlockGeometry.path(p));overlap.intersect(intended);
             if(!overlap.isEmpty()){
-                // Buildings and small amenities routinely lie inside landuse. Block landuse footprints, and warn for other areas only in status.
-                if(existing.hasKey("landuse")||existing.hasKey("blockfill:class")||existing.hasKey("leisure")||existing.hasKey("natural")){
-                    data.setSelected(existing);fail("已有用地/绿地/自然面与候选区域重叠，已选中；请核对或分割后再填充。");return;
+                if(isNestedGreenOrWater(existing)){
+                    hasNestedGreenOrWater = true;
+                } else if(isBlockingLanduseOverlap(existing)){
+                    data.setSelected(existing);fail("已有同级主用地与候选区域重叠，已选中；请核对或分割后再填充。");return;
                 }
             }
         }
         for(Relation r:data.getRelations()){
-            if(!r.isUsable()||!r.isMultipolygon()||!(r.hasKey("landuse")||r.hasKey("leisure")||r.hasKey("natural")||r.hasKey("blockfill:class")))continue;
+            if(!r.isUsable()||!r.isMultipolygon())continue;
+            if(isNestedGreenOrWater(r)){
+                hasNestedGreenOrWater = true;
+                continue;
+            }
+            if(!isBlockingLanduseOverlap(r))continue;
             for(RelationMember member:r.getMembers())if(member.isWay()){
-                Way w=member.getWay(); for(Node n:w.getNodes())if(n.getCoor()!=null){BlockGeometry.Point p=meters.project(n.getCoor());if(intended.contains(p.x(),p.y())){data.setSelected(r);fail("候选范围内存在其他复合多边形关系，已选中；当前版本暂不支持此情况下生成地块，请先检查");return;}}
+                Way w=member.getWay(); for(Node n:w.getNodes())if(n.getCoor()!=null){BlockGeometry.Point p=meters.project(n.getCoor());if(intended.contains(p.x(),p.y())){data.setSelected(r);fail("候选范围内存在其他主用地复合多边形关系，已选中；请先核对。");return;}}
                 if(w.isClosed()){
                     List<BlockGeometry.Point> points=new ArrayList<>();for(Node n:w.getNodes())if(n.getCoor()!=null)points.add(meters.project(n.getCoor()));
-                    Area overlap=new Area(BlockGeometry.path(points));overlap.intersect(intended);if(!overlap.isEmpty()){data.setSelected(r);fail("候选区域与已有复合多边形关系重叠，已选中；请先核对。");return;}
+                    Area overlap=new Area(BlockGeometry.path(points));overlap.intersect(intended);if(!overlap.isEmpty()){data.setSelected(r);fail("候选区域与已有主用地复合多边形关系重叠，已选中；请先核对。");return;}
                 }
             }
         }
@@ -229,7 +277,8 @@ public final class BlockFillMode extends MapMode implements MapViewPaintable {
         nodes.add(nodes.get(0));Way area=new Way();area.setNodes(nodes);area.setKeys(tags);commands.add(new AddCommand(data,area));
         UndoRedoHandler.getInstance().add(new SequenceCommand("街区填充："+panel.entry().name(),commands));data.setSelected(area);
         panel.nameCreated(generatedName);
-        panel.message("已生成 "+panel.entry().name()+(generatedName==null?"":"："+generatedName)+"；Ctrl+Z 撤销，继续点击下一块。");
+        String nestedNote = hasNestedGreenOrWater ? "（已保留内部既有绿地/水体）" : "";
+        panel.message("已生成 "+panel.entry().name()+(generatedName==null?"":"："+generatedName)+nestedNote+"；Ctrl+Z 撤销，继续点击下一块。");
         if(nameSkipped){
             String warning="未生成名称：需要填写「城市」和「区县」。";
             new Notification("街区填充："+warning).setIcon(javax.swing.JOptionPane.WARNING_MESSAGE).show();
@@ -241,6 +290,7 @@ public final class BlockFillMode extends MapMode implements MapViewPaintable {
     @Override public void paint(Graphics2D graphics,MapView mv,Bounds bounds){
         if(!active||meters==null)return;Graphics2D g=(Graphics2D)graphics.create();
         try{
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
             if(sourceFace!=null){g.setColor(new Color(80,80,80,180));g.setStroke(new BasicStroke(2,BasicStroke.CAP_ROUND,BasicStroke.JOIN_ROUND,1,new float[]{5,5},0));g.draw(screen(sourceFace.vertices().stream().map(v->new BlockGeometry.Point(v.x(),v.y())).toList(),mv));}
             if(candidate!=null&&candidate.valid()){
                 Color c=panel.entry().color();Path2D.Double p=screen(candidate.points(),mv);g.setColor(new Color(c.getRed(),c.getGreen(),c.getBlue(),95));g.fill(p);g.setColor(c.darker());g.setStroke(new BasicStroke(3));g.draw(p);
@@ -262,69 +312,96 @@ public final class BlockFillMode extends MapMode implements MapViewPaintable {
                 throw new IllegalArgumentException("请先切换到可编辑的 OSM 数据图层。");
             }
 
-            List<Way> buildings = ds.getSelectedWays().stream()
-                .filter(w -> w.isUsable() && w.isClosed() && w.hasKey("building") && w.getNodesCount() >= 4)
-                .toList();
-            if (buildings.isEmpty()) throw new IllegalArgumentException("请先选择至少一个带 building=* 的闭合建筑 way。");
+            BlockPoiPlanner.Options opts = new BlockPoiPlanner.Options(
+                    panel.poiScenes(),
+                    panel.selectedPoiTypes(),
+                    panel.poiPlacementStyle(),
+                    panel.poiCountPerType(),
+                    panel.poiSmartFilter(),
+                    panel.poiSeed(),
+                    panel.poiRegion());
+            BlockPoiPlanner.PlanResult res = BlockPoiPlanner.plan(ds, opts);
+            UndoRedoHandler.getInstance().add(res.command());
+            panel.message(res.summary());
+        } catch (RuntimeException ex) {
+            Logging.error(ex);
+            panel.message(ex.getMessage());
+        }
+    }
 
-            Set<PoiNameGenerator.Scene> scenes = panel.poiScenes();
-            if (scenes.isEmpty()) throw new IllegalArgumentException("请至少勾选一个场景（老城区/城中村/街边/综合体）。");
-
-            List<String> types = panel.selectedPoiTypes();
-            if (types.isEmpty()) throw new IllegalArgumentException("请在类型列表中至少选择一个 POI 类型。");
-
-            int countPerType = panel.poiCountPerType();
-            long seed = panel.poiSeed();
-
-            // 以第一个选中建筑的第一个节点为投影原点
-            LatLon origin = buildings.get(0).getNodes().get(0).getCoor();
-            if (origin == null) throw new IllegalArgumentException("建筑包含未定位节点。");
-            LocalMeters m = new LocalMeters(origin.lat(), origin.lon());
-
-            PoiNameGenerator nameGen = new PoiNameGenerator(scenes, seed);
-
-            List<Command> commands = new ArrayList<>();
-            int totalPois = 0;
-
-            for (Way building : buildings) {
-                // 投影建筑环
-                List<PoiPlacementGeometry.Point> ring = new ArrayList<>();
-                for (Node node : building.getNodes()) {
-                    LatLon ll = node.getCoor();
-                    if (ll == null) throw new IllegalArgumentException("建筑包含未定位节点。");
-                    BlockGeometry.Point mp = m.project(ll);
-                    ring.add(new PoiPlacementGeometry.Point(mp.x(), mp.y()));
-                }
-                // 去掉闭合重复点
-                if (ring.size() > 1) {
-                    PoiPlacementGeometry.Point first = ring.get(0), last = ring.get(ring.size() - 1);
-                    if (Math.abs(first.x() - last.x()) < 1e-9 && Math.abs(first.y() - last.y()) < 1e-9)
-                        ring.remove(ring.size() - 1);
-                }
-
-                // 对每种选定类型生成 countPerType 个点
-                for (String type : types) {
-                    // 用建筑 id + type 哈希做种子，不同建筑不同分布
-                    long typeSeed = seed ^ (building.getUniqueId() * 31L) ^ type.hashCode();
-                    List<PoiPlacementGeometry.Point> pts =
-                        PoiPlacementGeometry.scatter(ring, countPerType, typeSeed);
-
-                    for (PoiPlacementGeometry.Point pt : pts) {
-                        LatLon ll = m.inverse(new BlockGeometry.Point(pt.x(), pt.y()));
-                        Map<String, String> tags = nameGen.generate(type, ll.lat(), ll.lon());
-                        if (tags.isEmpty()) continue;
-                        Node node = new Node(ll);
-                        node.setKeys(tags);
-                        commands.add(new AddCommand(ds, node));
-                        totalPois++;
-                    }
-                }
+    /**
+     * 生成华夏连锁品牌 POI，将选中的品牌按铺面空间位置写入选中的节点、闭合建筑或闭合地块。
+     */
+    void generateHuaxiaPoi() {
+        try {
+            DataSet ds = MainApplication.getLayerManager().getEditDataSet();
+            if (ds == null || !BlockFillPanel.hasEditableLayer()) {
+                throw new IllegalArgumentException("请先切换到可编辑的 OSM 数据图层。");
             }
 
-            if (commands.isEmpty()) throw new IllegalStateException("无法在建筑内部生成 POI（空间不足或类型无匹配）。");
+            List<HuaxiaChainPoiGenerator.Brand> brands = panel.selectedHuaxiaBrands();
+            if (brands.isEmpty()) {
+                throw new IllegalArgumentException("请先在品牌列表中选中至少一个华夏连锁品牌。");
+            }
 
-            UndoRedoHandler.getInstance().add(new SequenceCommand("POI 生成：" + totalPois + " 个", commands));
-            panel.message("已生成 " + totalPois + " 个 POI；Ctrl+Z 一次撤销。");
+            BlockPoiPlanner.PlanResult res = BlockPoiPlanner.planHuaxiaBrands(
+                    ds,
+                    brands,
+                    panel.huaxiaPlacementStyle(),
+                    panel.huaxiaCountPerBuilding(),
+                    panel.huaxiaOperatorAsOffice(),
+                    System.nanoTime());
+            UndoRedoHandler.getInstance().add(res.command());
+            panel.message(res.summary());
+        } catch (RuntimeException ex) {
+            Logging.error(ex);
+            panel.message(ex.getMessage());
+        }
+    }
+
+    /**
+     * 批量为选中的所有道路 Way 写入华夏高速公路/国道标准标签，可选同步创建 route=road 路线关系。
+     */
+    void generateHuaxiaRoad() {
+        try {
+            DataSet ds = MainApplication.getLayerManager().getEditDataSet();
+            if (ds == null || !BlockFillPanel.hasEditableLayer()) {
+                throw new IllegalArgumentException("请先切换到可编辑的 OSM 数据图层。");
+            }
+
+            RoadPoiGenerator.Expressway road = panel.selectedHuaxiaRoad();
+            if (road == null) {
+                throw new IllegalArgumentException("请先在列表中选择一条华夏高速公路或国道。");
+            }
+
+            List<Way> targetWays = ds.getSelectedWays().stream()
+                    .filter(w -> w.isUsable() && (!w.isClosed() || w.hasKey("highway")))
+                    .toList();
+            if (targetWays.isEmpty()) {
+                throw new IllegalArgumentException("请先在地图上选中一条或多条道路线（Way），再应用华夏道路编号与名称。");
+            }
+
+            boolean setHighway = panel.huaxiaRoadSetHighway();
+            boolean includeNote = panel.huaxiaRoadIncludeNote();
+            boolean createRelation = panel.huaxiaRoadCreateRelation();
+
+            Map<String, String> wayTags = road.makeWayTags(setHighway, includeNote);
+            List<Command> cmds = new ArrayList<>();
+            cmds.add(new ChangePropertyCommand(targetWays, wayTags));
+
+            if (createRelation) {
+                Relation rel = new Relation();
+                rel.setKeys(road.makeRouteRelationTags());
+                for (Way w : targetWays) {
+                    rel.addMember(new RelationMember("", w));
+                }
+                cmds.add(new AddCommand(ds, rel));
+            }
+
+            String title = "应用华夏道路标签：" + road.ref() + " " + road.name();
+            UndoRedoHandler.getInstance().add(new SequenceCommand(title, cmds));
+            panel.message("已为 " + targetWays.size() + " 段道路写入 " + road.ref() + " " + road.name()
+                    + (createRelation ? "（并创建 route=road 路线关系）" : "") + "；Ctrl+Z 撤销。");
         } catch (RuntimeException ex) {
             Logging.error(ex);
             panel.message(ex.getMessage());

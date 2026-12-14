@@ -17,6 +17,7 @@ public class PoiNameGeneratorTest {
         testBatchGenerationProducesDifferentNames();
         testReturnsEmptyForUnknownType();
         testParsesMultipleTagsCorrectly();
+        testNoAwkwardTautologiesOrTrademarksAcrossAllScenes();
 
         System.out.println("All POI name generator tests passed.");
     }
@@ -41,7 +42,7 @@ public class PoiNameGeneratorTest {
         assert !name.isEmpty() : "Name should not be empty";
         // 老城区餐馆词根：老川|川府|蜀香|渝味|乡味|家常|灶头  后缀：饭庄|酒楼|餐馆|菜馆|食府|老店|食堂
         // 名字应该是词根+后缀组合
-        assert name.length() >= 4 && name.length() <= 12 : "Name length should be reasonable: " + name;
+        assert name.length() >= 4 && name.length() <= 14 : "Name length should be reasonable: " + name;
     }
 
     static void testGeneratesSameNameForSameCoordinate() {
@@ -121,5 +122,22 @@ public class PoiNameGeneratorTest {
         assert !cinema.isEmpty();
         assert "cinema".equals(cinema.get("amenity"));
         assert cinema.containsKey("name");
+    }
+
+    static void testNoAwkwardTautologiesOrTrademarksAcrossAllScenes() {
+        List<String> bannedSubstrings = List.of(
+                "小卖小卖", "驿站驿站", "面馆米粉", "粉店拉面", "口腔口腔", "珠宝珠宝",
+                "宜家", "言几又", "方所", "诚品", "菜鸟", "乐高");
+        PoiNameGenerator gen = new PoiNameGenerator(Set.of(PoiNameGenerator.Scene.values()), 2026L);
+        for (String type : gen.availableTypes()) {
+            for (int i = 0; i < 40; i++) {
+                Map<String, String> tags = gen.generate(type, 23.10 + i * 0.0031, 113.25 + i * 0.0047);
+                String name = tags.get("name");
+                assert name != null && name.length() >= 4 && name.length() <= 14 : "Bad POI name length: " + name;
+                for (String bad : bannedSubstrings) {
+                    assert !name.contains(bad) : "Generated banned/tautological POI name: " + name;
+                }
+            }
+        }
     }
 }

@@ -71,6 +71,26 @@ public final class UiStartupTest {
             java.awt.image.BufferedImage screenshot=new java.awt.image.BufferedImage(540,720,java.awt.image.BufferedImage.TYPE_INT_RGB);
             java.awt.Graphics2D graphics=screenshot.createGraphics();naming.printAll(graphics);graphics.dispose();
             try{javax.imageio.ImageIO.write(screenshot,"png",new File("build/naming-panel-preview.png"));}catch(java.io.IOException ex){throw new IllegalStateException(ex);}
+
+            panel.tabs.setSelectedIndex(0);
+            panel.setSize(430,640);layoutAll(panel);layoutAll(panel);
+            java.awt.image.BufferedImage bfImg=new java.awt.image.BufferedImage(430,640,java.awt.image.BufferedImage.TYPE_INT_RGB);
+            java.awt.Graphics2D gb0=bfImg.createGraphics();panel.printAll(gb0);gb0.dispose();
+            try{javax.imageio.ImageIO.write(bfImg,"png",new File("build/blockfill-tab0-preview.png"));}catch(java.io.IOException ex){throw new IllegalStateException(ex);}
+
+            panel.tabs.setSelectedIndex(1);
+            panel.roadToolButtons.get(RoadCraftEngine.Tool.SLIP_LANE).doClick();
+            panel.setSize(430,640);layoutAll(panel);layoutAll(panel);
+            java.awt.image.BufferedImage rwImg=new java.awt.image.BufferedImage(430,640,java.awt.image.BufferedImage.TYPE_INT_RGB);
+            java.awt.Graphics2D gb1=rwImg.createGraphics();panel.printAll(gb1);gb1.dispose();
+            try{javax.imageio.ImageIO.write(rwImg,"png",new File("build/blockfill-roadworkshop-preview.png"));}catch(java.io.IOException ex){throw new IllegalStateException(ex);}
+
+            panel.tabs.setSelectedIndex(3);
+            panel.poiSceneVillage.doClick();
+            panel.setSize(430,680);panel.validate();layoutAll(panel);
+            java.awt.image.BufferedImage poiImg=new java.awt.image.BufferedImage(430,680,java.awt.image.BufferedImage.TYPE_INT_RGB);
+            java.awt.Graphics2D gb3=poiImg.createGraphics();panel.printAll(gb3);gb3.dispose();
+            try{javax.imageio.ImageIO.write(poiImg,"png",new File("build/blockfill-poi-preview.png"));}catch(java.io.IOException ex){throw new IllegalStateException(ex);}
             System.out.println("PASS: panel/mode startup; candidate selection, manual editing, confirmation, cancellation, duplicate guards, context invalidation, opt-in");
             mode.destroy();
         });

@@ -2,6 +2,25 @@
 
 All notable changes to the JOSM BlockFill and BlockLayout plugins.
 
+## [2.0.0] — 2026-12-15
+
+### BlockFill (控规路网与街区工作台) 2.0.0
+- **OFMP 道路工坊**：新增复合道路断面、右转渠化 + 导流安全岛、智能环岛 + Y 型分流引道、控规大街区支路切分，支持实时地图虚影预览。
+- **华夏连锁品牌与国家公路专题**：
+  - 三层载体自动分流：`[项目]` 商业综合体直接命名选中地块/主楼，`[门店]` 按临街立面/门口/内部落点并写入标准 OSM 主标签，`[运营]` 默认写入 `operator=` 标签。
+  - 华夏国家高速公路与一般国道全量数据，支持单选批量赋标及一键创建 `type=route; route=road` 路线关系。
+  - 全面焕新面板 UI：彩色分类微标、全部筛选、实时搜索与 OSM 标签预览条。
+- **通用 POI 4× 扩充词库与华夏 6 大地域风味**：
+  - `poi-name-vocabulary.tsv` 扩充至 25,000+ 组合空间，彻底剔除现实中国地名穿帮词。
+  - 新增 6 大华夏地域风味（京畿江渚 / 天南金沙 / 光东南陆 / 东原灼华 / 西百通堑 / 米诺西域）+ 全国通用。
+- **解除地块内既有绿化/水体阻挡**：街区填充自动放行内部池塘、河道、草坪、树林、游园等嵌套自然/绿地面，同时保留防同级主用地重复叠画保护。
+
+### BlockLayout (控规与建筑生成工作台) 2.0.0
+- **OFMP 真实街区肌理双引擎（5×2 十宫格样式库）**：接入本地 Node.js 常驻守护进程，含「华南城中村/握手楼」四向贴线膨胀算法、「传统老城街巷」及全业态智能层数高度推断。
+- **沿街连续底商与商业裙房 (`PodiumShopGeometry`)**：支持连续商业裙房、贴合补链底商、独立开间组团，路口与出入口自动退让收头。
+- **园林级院落绿化与多层次色彩体系 (`GreeneryGeometry`)**：树列 + 树丛组合、智能生态分层（`wood` / `grass` / `grassland` / `garden`），并自动避让地块内既有水体与绿化面（绝不在水里种树）。
+- **一键清空地块内点线 (`ParcelCleaner`)**：严格保护地块红线、外围干道与共用交叉口节点，支持 Ctrl+Z 一步完整还原。
+
 ## [1.1.0]
 
 - BlockFill places fictional POIs inside selected buildings with scene, type, quantity and seed controls. One undo removes the batch.
@@ -16,7 +35,7 @@ All notable changes to the JOSM BlockFill and BlockLayout plugins.
   - Deleting the last layer no longer raises an error: plugin cleanup releases modes and listeners instead of removing dialogs from the already destroyed map frame.
   - The panel mode button now shows the shortcut actually assigned by JOSM, including reassigned shortcuts.
   - Typing in text fields or spinner editors no longer triggers JOSM global shortcuts (for example "a" entering draw mode); key presses without a local text binding are consumed while focus stays inside the panel.
-  - Fixing the issue where the panel can not be collapsed. 
+  - Fixing the issue where the panel can not be collapsed.
 
 #### New features
   - Optional highway-intersection corner chamfer with a configurable cut distance; only convex corners at highway junctions are cut, and the distance is clamped to the adjacent road length. Corner geometry references [Columbina](https://github.com/Daredemodaisuki/Columbina) (`chamfer/ChamferGenerator`).

@@ -22,6 +22,21 @@ public final class BlockFillModeTest {
         Way w1=new Way();w1.setNodes(List.of(a,b));w1.put("highway","residential");data.addPrimitive(w1);Way w2=new Way();w2.setNodes(List.of(b,c));w2.put("highway","residential");data.addPrimitive(w2);Way w3=new Way();w3.setNodes(List.of(c,d));w3.put("highway","residential");data.addPrimitive(w3);Way w4=new Way();w4.setNodes(List.of(d,a));w4.put("highway","residential");data.addPrimitive(w4);
         List<Segment> segments=new ArrayList<>();for(Way w:data.getWays())for(int i=1;i<w.getNodesCount();i++){Node x=w.getNode(i-1),y=w.getNode(i);segments.add(new Segment(new Vertex(x.getUniqueId(),x.lat(),x.lon()),new Vertex(y.getUniqueId(),y.lat(),y.lon())));}
         check(new BlockGeometry(segments).faces().isEmpty(),"disconnected highway endpoint IDs never form a shared-node block");
-        System.out.println("PASS: highway filtering, bridge/tunnel/layer exclusions, area exclusion, and shared-node topology");
+        // Nested greenery and water polygons must NOT block landuse block-fill creation
+        Way pond = new Way(); pond.put("natural", "water");
+        Way wood = new Way(); wood.put("natural", "wood");
+        Way grass = new Way(); grass.put("landuse", "grass");
+        Way garden = new Way(); garden.put("leisure", "garden");
+        Way park = new Way(); park.put("leisure", "park");
+        Way res = new Way(); res.put("landuse", "residential");
+        Way bf = new Way(); bf.put("blockfill:class", "0701");
+        check(!BlockFillMode.isBlockingLanduseOverlap(pond), "natural=water must not block landuse fill");
+        check(!BlockFillMode.isBlockingLanduseOverlap(wood), "natural=wood must not block landuse fill");
+        check(!BlockFillMode.isBlockingLanduseOverlap(grass), "landuse=grass must not block landuse fill");
+        check(!BlockFillMode.isBlockingLanduseOverlap(garden), "leisure=garden must not block landuse fill");
+        check(!BlockFillMode.isBlockingLanduseOverlap(park), "leisure=park must not block landuse fill");
+        check(BlockFillMode.isBlockingLanduseOverlap(res), "existing landuse=residential still blocks duplicate fill");
+        check(BlockFillMode.isBlockingLanduseOverlap(bf), "existing blockfill:class still blocks duplicate fill");
+        System.out.println("PASS: highway filtering, bridge/tunnel/layer exclusions, area exclusion, nested green/water allowance, and shared-node topology");
     }
 }

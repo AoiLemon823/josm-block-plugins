@@ -21,7 +21,38 @@ public final class LayoutUiStartupTest {
             if(mode.getShortcut()==null)throw new AssertionError("Missing map mode shortcut");
             LayoutSettings settings=panel.settings();settings.validate();
             if(!containsScrollPane(panel))throw new AssertionError("Settings content should scroll");
-            if(panel.tabs.getTabCount()!=4||!"住宅".equals(panel.tabs.getTitleAt(0))||!"底商".equals(panel.tabs.getTitleAt(1))||!"工业".equals(panel.tabs.getTitleAt(2))||!"绿化".equals(panel.tabs.getTitleAt(3)))throw new AssertionError("Settings should be organized into housing, shop, industrial and greenery tabs");
+            if(panel.tabs.getTabCount()!=5
+                    || !"肌理生成".equals(panel.tabs.getTitleAt(0))
+                    || !"住宅".equals(panel.tabs.getTitleAt(1))
+                    || !"底商".equals(panel.tabs.getTitleAt(2))
+                    || !"工业".equals(panel.tabs.getTitleAt(3))
+                    || !"绿化".equals(panel.tabs.getTitleAt(4)))
+                throw new AssertionError("Settings should be organized into OFMP fabric, housing, shop, industrial and greenery tabs");
+            if(!panel.ofmpMode() || panel.ofmpStyle()!=OfmpStyleMatcher.Style.CHINA || !panel.ofmpAutoMatch())
+                throw new AssertionError("OFMP fabric mode with CN-2023 auto-match should be ready by default");
+            if(panel.clearInteriorButton.getActionListeners().length==0)throw new AssertionError("Clear parcel interior button must be wired");
+            panel.styleButtons.get(OfmpStyleMatcher.Style.URBAN_VILLAGE).doClick();
+            if(panel.ofmpStyle()!=OfmpStyleMatcher.Style.URBAN_VILLAGE)throw new AssertionError("Style card click should select URBAN_VILLAGE style");
+            if(!"auto".equals(panel.ofmpHeightMode()) || panel.ofmpMinLevels.isEnabled())
+                throw new AssertionError("Auto height mode should disable custom level spinners by default");
+            panel.ofmpHeightMode.setSelectedIndex(1);
+            if(!"custom".equals(panel.ofmpHeightMode()) || !panel.ofmpMinLevels.isEnabled() || !panel.ofmpFloorHeight.isEnabled())
+                throw new AssertionError("Selecting custom height mode should enable level and floor-height spinners");
+            panel.ofmpMinLevels.setValue(6.0);
+            panel.ofmpMaxLevels.setValue(9.0);
+            panel.ofmpFloorHeight.setValue(3.2);
+            panel.ofmpHandshakePct.setValue(24.0);
+            panel.setSize(420,760);layoutAll(panel);
+            java.awt.image.BufferedImage ofmpImg=new java.awt.image.BufferedImage(420,760,java.awt.image.BufferedImage.TYPE_INT_RGB);
+            java.awt.Graphics2D g0=ofmpImg.createGraphics();panel.printAll(g0);g0.dispose();
+            try{javax.imageio.ImageIO.write(ofmpImg,"png",new File("build-layout/panel-preview-ofmp.png"));}catch(java.io.IOException e){throw new IllegalStateException(e);}
+            panel.tabs.setSelectedIndex(4);
+            panel.setSize(420,660);layoutAll(panel);
+            java.awt.image.BufferedImage grnImg=new java.awt.image.BufferedImage(420,660,java.awt.image.BufferedImage.TYPE_INT_RGB);
+            java.awt.Graphics2D g4=grnImg.createGraphics();panel.printAll(g4);g4.dispose();
+            try{javax.imageio.ImageIO.write(grnImg,"png",new File("build-layout/panel-preview-greenery.png"));}catch(java.io.IOException e){throw new IllegalStateException(e);}
+            panel.tabs.setSelectedIndex(1);
+            if(panel.activeMode()!=BlockLayoutPanel.ActiveMode.HOUSING)throw new AssertionError("Selecting housing tab should activate housing mode directly");
             if(!"apartments".equals(settings.buildingTag()))throw new AssertionError("Default building tag");
             if(panel.sunSpacing.isSelected() || panel.staggered.isSelected())throw new AssertionError("Optional layout toggles should default off");
             panel.preset.setSelectedItem("中高层住宅");
@@ -59,6 +90,7 @@ public final class LayoutUiStartupTest {
             try{javax.imageio.ImageIO.write(image,"png",new File("build-layout/panel-preview.png"));}catch(java.io.IOException e){throw new IllegalStateException(e);}
             mode.destroy();
             BlockLayoutPanel restored=new BlockLayoutPanel();
+            if(restored.ofmpStyle()!=OfmpStyleMatcher.Style.URBAN_VILLAGE||!"custom".equals(restored.ofmpHeightMode())||restored.ofmpMinLevels()!=6||restored.ofmpMaxLevels()!=9||Math.abs(restored.ofmpHandshakeExpand()-0.24)>1e-6)throw new AssertionError("OFMP urban-village & custom height settings must be restored");
             if(restored.factoryGroupSize()!=4||restored.factoryMinLength()!=36||restored.factoryFloorHeight()!=7||restored.factoryMinLevels()!=1||restored.factoryMaxLevels()!=3)throw new AssertionError("Factory grouping parameters must be restored");
             restored.preset.setSelectedItem("高层住宅");if(restored.settings().height()!=81)throw new AssertionError("Edited high-rise preset must survive panel recreation");
             restored.preset.setSelectedItem("中高层住宅");if(restored.settings().height()!=39)throw new AssertionError("Edited medium-rise preset must survive panel recreation");
